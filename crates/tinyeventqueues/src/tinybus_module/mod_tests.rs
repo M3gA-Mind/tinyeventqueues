@@ -613,17 +613,39 @@ async fn a_loaded_module_uses_only_its_invocation_storage_address() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The cdylib Cargo built with this test binary. The test binary sits in the
+/// profile's `deps/` directory below the library, or, with newer Cargo
+/// layouts, in its own `build/tinyeventqueues/<hash>/` directory next to
+/// libraries built with other feature sets. The library is built before the
+/// test binary, so the newest candidate not newer than the test binary is the
+/// one from its build.
+#[cfg(all(target_os = "linux", not(feature = "static-link")))]
+fn built_library(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    const NAME: &str = "libtinyeventqueues.so";
+    let linked_at = std::fs::metadata(exe).ok()?.modified().ok()?;
+    let mut candidates = Vec::new();
+    for dir in exe.parent()?.ancestors() {
+        candidates.push(dir.join(NAME));
+        if let Ok(builds) = std::fs::read_dir(dir.join("build").join("tinyeventqueues")) {
+            for build in builds.flatten() {
+                candidates.push(build.path().join(NAME));
+                candidates.push(build.path().join("out").join(NAME));
+            }
+        }
+    }
+    candidates
+        .into_iter()
+        .filter_map(|path| Some((std::fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .filter(|(modified, _)| *modified <= linked_at)
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, path)| path)
+}
+
 /// Stage a caller-selected build as operator-trusted test input, never a release pin.
 #[cfg(all(target_os = "linux", not(feature = "static-link")))]
 fn trusted_module_artifact(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-    // The test binary sits in `deps/` or, with a separate build directory,
-    // deeper under `build/`; the cdylib is in the profile directory above it.
     let exe = std::env::current_exe().unwrap();
-    let source = exe
-        .ancestors()
-        .map(|dir| dir.join("libtinyeventqueues.so"))
-        .find(|candidate| candidate.is_file())
-        .unwrap_or_else(|| exe.with_file_name("libtinyeventqueues.so"));
+    let source = built_library(&exe).unwrap_or_else(|| exe.with_file_name("libtinyeventqueues.so"));
     assert!(
         source.is_file(),
         "test cdylib is missing: {}",
