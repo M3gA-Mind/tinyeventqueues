@@ -618,8 +618,8 @@ async fn a_loaded_module_uses_only_its_invocation_storage_address() {
 #[cfg(all(target_os = "linux", not(feature = "static-link")))]
 fn stale_library(error: &dyn std::fmt::Debug) -> ! {
     panic!(
-        "the test cdylib did not load ({error:?}); if the last build used \
-         --all-features, run `cargo build` and test again"
+        "the test cdylib did not load ({error:?}); if an --all-features build \
+         is newer, run `cargo clean -p tinyeventqueues` and test again"
     )
 }
 
