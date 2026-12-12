@@ -618,7 +618,8 @@ async fn a_loaded_module_uses_only_its_invocation_storage_address() {
 /// layouts, in its own `build/tinyeventqueues/<hash>/` directory next to
 /// libraries built with other feature sets. The library is built before the
 /// test binary, so the newest candidate not newer than the test binary is the
-/// one from its build.
+/// one from its build. A `static-link` build has no C exports and can never
+/// load, so a candidate must also export the module ABI symbol.
 #[cfg(all(target_os = "linux", not(feature = "static-link")))]
 fn built_library(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     const NAME: &str = "libtinyeventqueues.so";
@@ -636,9 +637,40 @@ fn built_library(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     candidates
         .into_iter()
         .filter_map(|path| Some((std::fs::metadata(&path).ok()?.modified().ok()?, path)))
-        .filter(|(modified, _)| *modified <= linked_at)
+        .filter(|(modified, path)| *modified <= linked_at && exports_module_abi(path))
         .max_by_key(|(modified, _)| *modified)
         .map(|(_, path)| path)
+}
+
+/// Whether the 64-bit little-endian ELF library at `path` names the module
+/// ABI symbol in its dynamic string table, the table the loader resolves
+/// exports from. Debug info elsewhere in the file can carry the same name, so
+/// only that table is searched.
+#[cfg(all(target_os = "linux", not(feature = "static-link")))]
+fn exports_module_abi(path: &std::path::Path) -> bool {
+    const SHT_DYNSYM: u32 = 11;
+    const SYMBOL: &[u8] = b"\0TINYBUS_MODULE_ABI_V1\0";
+    let Ok(elf) = std::fs::read(path) else {
+        return false;
+    };
+    let field = |at: usize, len: usize| -> Option<u64> {
+        let bytes = elf.get(at..at.checked_add(len)?)?;
+        Some(bytes.iter().rev().fold(0, |value, byte| value << 8 | u64::from(*byte)))
+    };
+    let dynamic_strings = || -> Option<&[u8]> {
+        let table = usize::try_from(field(0x28, 8)?).ok()?;
+        let entry = usize::try_from(field(0x3A, 2)?).ok()?;
+        let count = usize::try_from(field(0x3C, 2)?).ok()?;
+        let section = |index: usize| table.checked_add(index.checked_mul(entry)?);
+        let symbols = (0..count)
+            .filter_map(section)
+            .find(|header| field(header + 4, 4) == Some(u64::from(SHT_DYNSYM)))?;
+        let strings = section(usize::try_from(field(symbols + 0x28, 4)?).ok()?)?;
+        let offset = usize::try_from(field(strings + 0x18, 8)?).ok()?;
+        let size = usize::try_from(field(strings + 0x20, 8)?).ok()?;
+        elf.get(offset..offset.checked_add(size)?)
+    };
+    dynamic_strings().is_some_and(|strings| strings.windows(SYMBOL.len()).any(|window| window == SYMBOL))
 }
 
 /// Stage a caller-selected build as operator-trusted test input, never a release pin.
