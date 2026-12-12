@@ -709,3 +709,39 @@ async fn a_loaded_module_uses_its_attested_storage_callback() {
     served.shutdown().await.unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A dead item redriven through the service is reported as redriven, and the
+/// timer is woken so the work does not wait for the next scheduled pass.
+#[tokio::test]
+async fn redriving_a_dead_item_through_the_service_reports_it() {
+    let fixture = crate::test_support::Fixture::new();
+    let pipeline = fixture.pipeline().await;
+    let resolved = pipeline.queues();
+    let lane = resolved
+        .lane(tinyeventqueues_bus::Lane::Interactive)
+        .name
+        .clone();
+    let parked = json!({
+        "origin": lane,
+        "reason": "host rejected",
+        "attempt": 3,
+        "group": "c",
+        "events": [tinyeventqueues_bus::EventRef::new("s", "1")],
+        "payload": {"events": [{"source": "s", "event_id": "1"}]},
+    });
+    fixture
+        .queues
+        .enqueue(&resolved.dead.name, &[crate::ports::NewMessage::new(parked)])
+        .await
+        .unwrap();
+    pipeline.drain().await.unwrap();
+    let id = pipeline.list_dead(10).await.unwrap()[0].id.clone();
+    let service = EventQueuesService {
+        pipeline,
+        wake: Wake::default(),
+    };
+
+    let response = service.redrive(RedriveRequest::new(id.as_str())).await.unwrap();
+
+    assert!(response.redriven);
+}

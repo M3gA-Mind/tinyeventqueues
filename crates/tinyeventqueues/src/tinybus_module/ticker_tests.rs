@@ -68,6 +68,16 @@ async fn a_pass_reports_progress_and_failures_do_not_stop_it() {
     assert!(pass(&pipeline).await);
 }
 
+/// With debug logging on, a pass that moved work still reports its progress.
+#[tokio::test]
+async fn a_pass_that_moved_work_reports_it_with_debug_logging_on() {
+    log::set_max_level(log::LevelFilter::Debug);
+    let fixture = Fixture::new();
+    let pipeline = fixture.pipeline().await;
+    pipeline.ingest(vec![event("s", "1", "c")]).await.unwrap();
+    assert!(pass(&pipeline).await);
+}
+
 #[tokio::test]
 async fn a_new_setup_replaces_the_timer_and_disabling_stops_it() {
     let fixture = Fixture::new();
