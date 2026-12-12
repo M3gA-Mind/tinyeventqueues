@@ -575,7 +575,7 @@ async fn a_loaded_module_uses_only_its_invocation_storage_address() {
                 "timer": { "enabled": false }
             }),
         )
-        .unwrap();
+        .unwrap_or_else(|error| stale_library(&error));
     modules.ensure_ready(names::INTERFACE).await.unwrap();
     let client = Connection::connect(bus.connect().await.unwrap())
         .await
@@ -611,6 +611,16 @@ async fn a_loaded_module_uses_only_its_invocation_storage_address() {
             .is_err()
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Fail a module load with how to fix the usual local cause: the newest
+/// library is a `static-link` build, which has no dynamic module exports.
+#[cfg(all(target_os = "linux", not(feature = "static-link")))]
+fn stale_library(error: &dyn std::fmt::Debug) -> ! {
+    panic!(
+        "the test cdylib did not load ({error:?}); if the last build used \
+         --all-features, run `cargo build` and test again"
+    )
 }
 
 /// The cdylib Cargo built with this test binary. The test binary sits in the
@@ -698,7 +708,7 @@ async fn a_loaded_module_uses_its_attested_storage_callback() {
             &binding,
         )
         .await
-        .unwrap();
+        .unwrap_or_else(|error| stale_library(&error));
     modules.ensure_ready(names::INTERFACE).await.unwrap();
     let client = Connection::connect(bus.connect().await.unwrap())
         .await
