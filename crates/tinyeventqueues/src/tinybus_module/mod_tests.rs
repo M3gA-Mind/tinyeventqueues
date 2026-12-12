@@ -616,13 +616,14 @@ async fn a_loaded_module_uses_only_its_invocation_storage_address() {
 /// Stage a caller-selected build as operator-trusted test input, never a release pin.
 #[cfg(all(target_os = "linux", not(feature = "static-link")))]
 fn trusted_module_artifact(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-    let source = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("libtinyeventqueues.so");
+    // The test binary sits in `deps/` or, with a separate build directory,
+    // deeper under `build/`; the cdylib is in the profile directory above it.
+    let exe = std::env::current_exe().unwrap();
+    let source = exe
+        .ancestors()
+        .map(|dir| dir.join("libtinyeventqueues.so"))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| exe.with_file_name("libtinyeventqueues.so"));
     assert!(
         source.is_file(),
         "test cdylib is missing: {}",
