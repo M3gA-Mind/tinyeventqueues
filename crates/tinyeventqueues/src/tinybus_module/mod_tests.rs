@@ -731,7 +731,10 @@ async fn redriving_a_dead_item_through_the_service_reports_it() {
     });
     fixture
         .queues
-        .enqueue(&resolved.dead.name, &[crate::ports::NewMessage::new(parked)])
+        .enqueue(
+            &resolved.dead.name,
+            &[crate::ports::NewMessage::new(parked)],
+        )
         .await
         .unwrap();
     pipeline.drain().await.unwrap();
@@ -741,7 +744,10 @@ async fn redriving_a_dead_item_through_the_service_reports_it() {
         wake: Wake::default(),
     };
 
-    let response = service.redrive(RedriveRequest::new(id.as_str())).await.unwrap();
+    let response = service
+        .redrive(RedriveRequest::new(id.as_str()))
+        .await
+        .unwrap();
 
     assert!(response.redriven);
 }
